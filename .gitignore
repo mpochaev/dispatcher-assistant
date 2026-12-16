@@ -1,0 +1,21 @@
+# секреты
+.env
+
+# кэш, загруженные пользователем файлы, журналы
+__pycache__/
+*.pyc
+.venv/
+uploads/
+logs/*
+!logs/train/
+
+# большие исходные датасеты (ссылки в README) и промежуточные веса
+data/raw/
+models/v_runs/
+
+# документы
+*.docx
+*.doc
+*.pdf
+~$*
+reports/screens/

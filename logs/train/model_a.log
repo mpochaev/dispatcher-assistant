@@ -1,0 +1,67 @@
+Исходный размер: (48204, 9)
+Пропуски по столбцам:
+ holiday                48143
+temp                       0
+rain_1h                    0
+snow_1h                    0
+clouds_all                 0
+weather_main               0
+weather_description        0
+date_time                  0
+traffic_volume             0
+Полных дубликатов строк: 17
+Повторов одного и того же часа: 7629
+Строк с temp = 0 K: 10 | строк с rain_1h > 50 мм: 2
+После очистки: (40575, 13)
+[рисунок] reports/figures/a_eda.png
+Интенсивность по типам погоды:
+          count    mean
+weather               
+дождь     5738  3309.0
+облачно  15123  3617.0
+снег      2297  3002.0
+туман     4051  2987.0
+ясно     13366  3055.0
+Корреляция признаков с целевой переменной:
+ hour              0.355
+dayofweek        -0.144
+month            -0.005
+temp_c            0.140
+rain_1h          -0.011
+clouds_all        0.078
+traffic_volume    1.000
+train 25329 | validation 8713 | test 6533
+Ridge {'alpha': 0.1} val MAE=1553
+DecisionTree {'max_depth': 10, 'min_samples_leaf': 20} val MAE=255
+RandomForest {'max_depth': 10, 'min_samples_leaf': 3} val MAE=239
+HistGradientBoosting {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31} val MAE=238
+                                                                    лучшие параметры  MAE train  RMSE train  R2 train  MAE val  RMSE val  R2 val  MAE test  RMSE test  R2 test  время обучения, с
+модель                                                                                                                                                                                           
+Ridge                                                                 {'alpha': 0.1}     1564.0      1783.0     0.194   1553.0    1772.0   0.201    1548.0     1766.0    0.200                0.0
+DecisionTree                               {'max_depth': 10, 'min_samples_leaf': 20}      263.0       430.0     0.953    255.0     420.0   0.955     245.0      406.0    0.958                0.1
+RandomForest                                {'max_depth': 10, 'min_samples_leaf': 3}      240.0       390.0     0.962    239.0     385.0   0.962     233.0      390.0    0.961                2.9
+HistGradientBoosting  {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31}      227.0       359.0     0.967    238.0     378.0   0.964     231.0      382.0    0.963                3.0
+[таблица] reports/tables/a_models.csv
+Финальная модель: HistGradientBoosting {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31} | тест: {'MAE': 220.76, 'RMSE': 368.326, 'R2': 0.965}
+MAE в праздники: 400 | в обычные дни: 216
+MAE по погоде:
+ weather
+дождь      183.0
+облачно    216.0
+снег       575.0
+туман      158.0
+ясно       192.0
+Самые большие ошибки:
+                 date_time weather  temp_c  is_holiday  traffic_volume    pred
+34561 2018-01-22 16:00:00    снег    -2.0       False            1488  6002.0
+34562 2018-01-22 17:00:00    снег    -2.0       False            1379  5602.0
+35569 2018-03-05 17:00:00    снег    -1.0       False            1953  5664.0
+36517 2018-04-14 16:00:00    снег    -4.0       False            1461  4722.0
+36519 2018-04-14 18:00:00    снег    -4.0       False            1068  4179.0
+36518 2018-04-14 17:00:00    снег    -4.0       False            1478  4556.0
+34560 2018-01-22 15:00:00    снег    -1.0       False            2132  5114.0
+35568 2018-03-05 16:00:00    снег    -0.0       False            3260  6165.0
+[таблица] reports/tables/a_worst_errors.csv
+[рисунок] reports/figures/a_errors.png
+[рисунок] reports/figures/a_importance.png
+Сохранено: models/model_a_traffic.joblib

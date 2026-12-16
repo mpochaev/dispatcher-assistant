@@ -1,0 +1,5 @@
+﻿модель,лучшие параметры,accuracy train,F1-macro val,accuracy test,F1-macro test,"время обучения, с"
+ComplementNB,"{'alpha': 0.1, 'tfidf': 'слова 1-2'}",0.981,0.978,0.983,0.985,0.048
+LogisticRegression,"{'C': 1, 'tfidf': 'символы 2-5'}",0.98,0.981,0.987,0.988,1.655
+LinearSVC,"{'C': 0.1, 'tfidf': 'слова 1-2'}",0.985,0.975,0.983,0.985,0.074
+SGDClassifier,"{'alpha': 1e-05, 'tfidf': 'символы 2-5'}",0.998,0.975,0.977,0.978,0.472
