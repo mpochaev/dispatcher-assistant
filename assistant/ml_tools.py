@@ -20,7 +20,10 @@ from assistant.config import DATA, MODELS, UPLOADS
 from ml.model_a_traffic import load_level, traffic_features
 from ml.model_v_image import ARCHS, load_image, to_tensor
 
+CONFIDENT = 0.6  # ниже этой вероятности класс на фото и видео считаем ненадёжным
+CONFIDENT_TEXT = 0.5  # то же для сообщений: классов шесть, поэтому вероятность верного ответа обычно ниже
 ROUTES = pd.read_csv(DATA / "routes.csv").set_index("route")
+WEEKDAY_NAMES = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 
 
 @lru_cache
@@ -52,9 +55,10 @@ def forecast_traffic(when: datetime, weather: dict, holiday=False):
     profile = np.clip(y, 0, None).round().astype(int)
     vol = int(profile[when.hour])
     return {"модель": f"А - прогноз загрузки ({m['name']})", "дата": when.strftime("%d.%m.%Y"),
-            "час": when.hour, "интенсивность, авт./ч": vol, "уровень загрузки": load_level(vol),
+            "день недели": WEEKDAY_NAMES[when.weekday()], "час": when.hour, "интенсивность, авт./ч": vol,
+            "уровень загрузки": load_level(vol),
             "пиковый час дня": int(profile.argmax()), "максимум за день": int(profile.max()),
-            "погода в расчёте": {k: weather[k] for k in ("weather", "temp_c", "rain_1h") if k in weather},
+            "праздничный день": bool(holiday), "погода в расчёте": {k: weather[k] for k in ("weather", "temp_c", "rain_1h") if k in weather},
             "средняя ошибка модели (MAE), авт./ч": round(m["test_metrics"]["MAE"]),
             "профиль": profile.tolist()}
 
@@ -68,9 +72,12 @@ def classify_message(text):
                       {"classes": list(m["model"].classes_), "predict_proba": proba.tolist()})
     order = np.argsort(-proba)
     classes = m["model"].classes_
-    return {"модель": f"Б - классификация сообщения ({m['name']})", "текст": text,
-            "класс": classes[order[0]], "уверенность": round(float(proba[order[0]]), 3),
-            "другие варианты": {classes[i]: round(float(proba[i]), 3) for i in order[1:3]}}
+    result = {"модель": f"Б - классификация сообщения ({m['name']})", "текст": text,
+              "класс": classes[order[0]], "уверенность": round(float(proba[order[0]]), 3),
+              "другие варианты": {classes[i]: round(float(proba[i]), 3) for i in order[1:3]}}
+    if proba[order[0]] < CONFIDENT_TEXT:
+        result["предупреждение"] = "модель не уверена в типе происшествия, диспетчер должен проверить его сам"
+    return result
 
 
 # ---------- Модель В: изображение и видео ----------
@@ -95,12 +102,15 @@ def classify_image(path_or_img):
     p = _predict_images([path_or_img])[0]
     order = np.argsort(-p)
     ru = [ck["classes_ru"][c] for c in ck["classes"]]
-    return {"модель": f"В - классификация дорожной ситуации ({ck['arch']})", "класс": ru[order[0]],
-            "уверенность": round(float(p[order[0]]), 3),
-            "вероятности": {ru[i]: round(float(p[i]), 3) for i in order}}
+    result = {"модель": f"В - классификация дорожной ситуации ({ck['arch']})", "класс": ru[order[0]],
+              "уверенность": round(float(p[order[0]]), 3),
+              "вероятности": {ru[i]: round(float(p[i]), 3) for i in order}}
+    if p[order[0]] < CONFIDENT:
+        result["предупреждение"] = "модель не уверена, диспетчер должен сам посмотреть на кадр"
+    return result
 
 
-def analyze_video(path, step_sec=0.5, alert=0.6):
+def analyze_video(path, step_sec=0.5, alert=CONFIDENT):
     """Каждые step_sec секунд берём кадр, классифицируем моделью В, считаем «движение» по разности кадров.
     Событие (ДТП/возгорание) фиксируется, если класс держится на 2 кадрах подряд с вероятностью > alert."""
     ck = model("v")
@@ -171,13 +181,16 @@ def _route_info(r):
 def recommend_for_passenger(passenger_id, exclude=(), k=5):
     m = model("d_recsys")
     pos = np.where(m["users"] == passenger_id)[0]
-    if not len(pos):
-        raise ValueError(f"Нет пассажира с id {passenger_id}")
+    if not len(pos):  # холодный старт: о пассажире ничего не известно, предлагаем самые популярные маршруты
+        riders = (m["R"] > 0).sum(0)
+        top = [j for j in np.argsort(-riders) if m["items"][j] not in exclude][:k]
+        return {"модель": "Д - популярные маршруты (нового пассажира нет в данных)", "пассажир": int(passenger_id),
+                "уже ездит на": [], "рекомендации": [_route_info(m["items"][j]) for j in top]}
     u = pos[0]
     t0 = time()
     scores = m["model"].scores(m["R"])[u].astype(float)
     api_log.add_model("Модель Д", f"{m['name']}.scores", t0,
-                      {"пассажир": int(passenger_id), "поездки (маршрут: число)":
+                      {"пассажир": int(passenger_id), "ln(1 + число поездок) по маршрутам":
                        {int(r): float(v) for r, v in zip(m["items"], m["R"][u]) if v > 0}},
                       {"оценка каждого маршрута": {int(r): round(float(v), 4) for r, v in zip(m["items"], scores)}})
     scores[m["R"][u] > 0] = -np.inf

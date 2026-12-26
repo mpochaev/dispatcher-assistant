@@ -9,13 +9,14 @@ import joblib
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from sklearn.compose import make_column_transformer
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import ParameterGrid
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
 from ml.common import MODELS, RAW, SEED, save_fig, save_table, set_seed
@@ -111,6 +112,20 @@ def metrics(y, p):
     return {"MAE": mean_absolute_error(y, p), "RMSE": mean_squared_error(y, p) ** 0.5, "R2": r2_score(y, p)}
 
 
+def hour_code(X):
+    """Час и признак выходного одним кодом 0-47: у будней и выходных разная форма суток."""
+    return X[["hour"]] + 24 * X[["is_weekend"]].values
+
+
+def ridge_onehot(p):
+    """Ridge, для которой час закодирован отдельными столбцами: число «час» линейная модель понимает как
+    «чем позже, тем больше машин», а это неверно."""
+    encode = make_column_transformer(
+        (make_pipeline(FunctionTransformer(hour_code), OneHotEncoder()), ["hour", "is_weekend"]),
+        (OneHotEncoder(), ["dayofweek", "month"]), remainder=StandardScaler())
+    return make_pipeline(encode, Ridge(**p))
+
+
 def main():
     set_seed()
     df = load_clean()
@@ -125,6 +140,7 @@ def main():
 
     candidates = {
         "Ridge": (lambda p: make_pipeline(StandardScaler(), Ridge(**p)), {"alpha": [0.1, 1, 10]}),
+        "Ridge + one-hot": (ridge_onehot, {"alpha": [0.1, 1, 10]}),
         "DecisionTree": (lambda p: DecisionTreeRegressor(random_state=SEED, **p),
                          {"max_depth": [6, 10, 14], "min_samples_leaf": [5, 20]}),
         "RandomForest": (lambda p: RandomForestRegressor(n_estimators=200, random_state=SEED, n_jobs=-1, **p),
@@ -157,7 +173,7 @@ def main():
     print(table.to_string())
     save_table(table, "a_models")
 
-    # Финальная модель - лучшая по MAE на валидации. Переобучаем на train+val.
+    # Финальная модель - лучшая по MAE на валидации. Обучаем её заново на train+val.
     final_name = table["MAE val"].idxmin()
     make, params = best[final_name]
     final = make(params).fit(X[tr | va], y[tr | va])

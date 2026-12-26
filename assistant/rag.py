@@ -72,10 +72,16 @@ def read_file(path):
 
 
 def to_documents(text, source):
+    """Делит документ на фрагменты. Заголовок документа добавляется к каждому: иначе во фрагменте
+    «Завершение» не видно, что он из регламента по ДТП, и поиск его не находит."""
     title = text.strip().splitlines()[0].lstrip("# ").strip() if text.strip() else source
     chunks = SPLITTER.split_documents([Document(page_content=text, metadata={"source": source, "title": title})])
+    if len(chunks) > 1 and len(chunks[0].page_content) < 250:  # фрагмент из одного заголовка не нужен
+        chunks = chunks[1:]
     for i, c in enumerate(chunks):
         c.metadata["chunk"] = i
+        if not c.page_content.startswith("# "):
+            c.page_content = f"{title}\n{c.page_content}"
     return chunks
 
 
@@ -90,12 +96,17 @@ class KnowledgeBase:
         else:
             self.build()
 
-    def make_retriever(self, k=4):
-        """Гибридный поиск: эмбеддинги (смысл) + BM25 (точные слова), объединение EnsembleRetriever."""
+    def make_retriever(self, k=4, weights=(0.5, 0.5)):
+        """Гибридный поиск: эмбеддинги (смысл) + BM25 (точные слова), объединение EnsembleRetriever.
+        Веса подобраны на 30 вопросах из eval_parts.py."""
         docs = list(self.vs.docstore._dict.values())
-        bm25 = BM25Retriever.from_documents(docs, preprocess_func=tokenize, k=k)
-        dense = self.vs.as_retriever(search_kwargs={"k": k})
-        self.retriever = EnsembleRetriever(retrievers=[dense, bm25], weights=[0.4, 0.6])
+
+        def ensemble(k):
+            bm25 = BM25Retriever.from_documents(docs, preprocess_func=tokenize, k=k)
+            dense = self.vs.as_retriever(search_kwargs={"k": k})
+            return EnsembleRetriever(retrievers=[dense, bm25], weights=list(weights))
+        self.retriever = ensemble(k)
+        self.full = ensemble(len(docs))  # все фрагменты по порядку, нужен для поиска внутри одного документа
 
     def build(self):
         if not PDD_FILE.exists():
@@ -117,17 +128,29 @@ class KnowledgeBase:
         files = sorted(p.name for p in KB_DIR.iterdir() if p.is_file())
         (INDEX_DIR / "manifest.json").write_text(json.dumps({"files": files}, ensure_ascii=False), encoding="utf-8")
 
-    def search(self, query, k=4):
-        """Список найденных чанков: текст, источник, место в выдаче и косинусное сходство с вопросом."""
+    def search(self, query, k=4, only=None):
+        """Список найденных чанков: текст, источник, место в выдаче и косинусное сходство с вопросом.
+        only - начало имени файла: искать только в этом документе (фильтр по метаданным)."""
         t0 = time()
-        docs = self.retriever.invoke(query)[:k]
+        docs = self.full.invoke(query) if only else self.retriever.invoke(query)
+        docs = ([d for d in docs if d.metadata["source"].startswith(only)] if only else docs)[:k]
         q = np.array(self.emb.embed_query(query))
         sims = np.array(self.emb.embed_documents([d.page_content for d in docs])) @ q if docs else []
         found = [{"rank": i + 1, "text": d.page_content, "source": d.metadata.get("source"),
                   "title": d.metadata.get("title"), "score": round(float(s), 3)} for i, (d, s) in enumerate(zip(docs, sims))]
-        api_log.add_model("Эмбеддинги и поиск", f"{EMBEDDINGS_MODEL} + FAISS + BM25", t0, {"query": query, "k": k},
+        api_log.add_model("Эмбеддинги и поиск", f"{EMBEDDINGS_MODEL} + FAISS + BM25", t0, {"query": query, "k": k, "документ": only or "все"},
                           {"вектор запроса": q.round(4).tolist(), "найдено": found})
         return found
+
+    def add_documents(self, docs, source):
+        """Добавляет документ в индекс. Если такой уже был, старые фрагменты удаляются."""
+        old = [i for i, d in self.vs.docstore._dict.items() if d.metadata["source"] == source]
+        if old:
+            self.vs.delete(old)
+        self.vs.add_documents(docs)
+        self.save()
+        self.make_retriever()
+        return len(docs)
 
     def add_file(self, path):
         """Текстовые файлы пользователя: файл копируется в базу знаний и добавляется в индекс."""
@@ -135,11 +158,7 @@ class KnowledgeBase:
         target = KB_DIR / path.name
         if path.resolve() != target.resolve():
             target.write_bytes(path.read_bytes())
-        docs = to_documents(read_file(target), target.name)
-        self.vs.add_documents(docs)
-        self.save()
-        self.make_retriever()
-        return len(docs)
+        return self.add_documents(to_documents(read_file(target), target.name), target.name)
 
     def add_url(self, url):
         """Интернет-данные: текст веб-страницы добавляется в индекс."""
@@ -148,15 +167,12 @@ class KnowledgeBase:
         soup = BeautifulSoup(r.text, "html.parser")
         for tag in soup(["script", "style", "nav", "header", "footer"]):
             tag.decompose()
-        text = "\n".join(p.get_text(" ", strip=True) for p in soup.find_all(["h1", "h2", "h3", "p", "li"]))
+        text = "\n".join(("\n## " if p.name.startswith("h") else "") + p.get_text(" ", strip=True)  # заголовки -> Markdown
+                         for p in soup.find_all(["h1", "h2", "h3", "p", "li"]))
         title = soup.title.get_text(strip=True) if soup.title else url
         name = re.sub(r"[^\w]+", "_", url.split("//")[-1])[:60] + ".txt"
         (KB_DIR / name).write_text(f"# {title}\nИсточник: {url}\n\n{text}", encoding="utf-8")
-        docs = to_documents((KB_DIR / name).read_text(encoding="utf-8"), name)
-        self.vs.add_documents(docs)
-        self.save()
-        self.make_retriever()
-        return len(docs)
+        return self.add_documents(to_documents((KB_DIR / name).read_text(encoding="utf-8"), name), name)
 
     def list_documents(self):
         return sorted(p.name for p in KB_DIR.iterdir() if p.is_file())

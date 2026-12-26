@@ -12,7 +12,7 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression, SGDClassifier
 from sklearn.metrics import ConfusionMatrixDisplay, accuracy_score, classification_report, f1_score
-from sklearn.model_selection import ParameterGrid, train_test_split
+from sklearn.model_selection import ParameterGrid, StratifiedGroupKFold, cross_val_score, train_test_split
 from sklearn.naive_bayes import ComplementNB
 from sklearn.pipeline import Pipeline
 from sklearn.svm import LinearSVC
@@ -149,6 +149,14 @@ def main():
     print(f"Ручная проверка: верно {int((manual.label == manual.pred).sum())} из {len(manual)} ({manual_acc:.0%})")
     print(manual[manual.label != manual.pred].to_string())
     save_table(manual, "b_manual_check")
+
+    # Жёсткая проверка: все сообщения из одной заготовки попадают либо в обучение, либо в тест
+    print("Заготовок:", df.template.nunique(), "| доля тестовых сообщений, заготовка которых есть в обучении:",
+          round(te.template.isin(tr.template).mean(), 2))
+    folds = StratifiedGroupKFold(5, shuffle=True, random_state=SEED)
+    group_f1 = cross_val_score(make(final_name, best[final_name]), df.text, df.label, groups=df.template, cv=folds,
+                               scoring="f1_macro")
+    print(f"F1-macro на новых заготовках: {group_f1.mean():.2f} (по частям: {np.round(group_f1, 2)})")
 
     joblib.dump({"model": final, "name": final_name, "params": best[final_name], "manual_acc": manual_acc},
                 MODELS / "model_b_text.joblib")

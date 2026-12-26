@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from assistant import api_log, external, ml_tools
+from assistant import api_log, chains, external, ml_tools, tools
 from assistant.agents import Assistant, compact
 from assistant.config import DEFAULT_CITY, DIALOG_WINDOW, GIGACHAT_CREDENTIALS, LOGS, ROOT, SITUATION_WINDOW, UPLOADS
 from assistant.log import read_log
@@ -19,6 +19,7 @@ st.set_page_config(page_title="Ассистент диспетчера", layout=
 
 TYPES = {"image": ["jpg", "jpeg", "png"], "video": ["mp4", "avi", "mov", "webm"],
          "audio": ["wav", "mp3", "ogg", "m4a"], "table": ["csv", "xlsx"], "doc": ["txt", "pdf", "docx", "md"]}
+KINDS = {"image": "фото", "video": "видео", "audio": "аудио", "table": "таблица", "doc": "документ"}
 DEFAULT_Q = {"image": "Что происходит на кадре с камеры и что делать диспетчеру?",
              "video": "Проанализируй видео с камеры: были ли происшествия?",
              "table": "Проанализируй таблицу замеров за сутки: какой это тип дня?",
@@ -65,6 +66,8 @@ def show_ml(ml):
         c2.caption("Движение (разность соседних кадров)")
         c2.line_chart(tl[["движение"]], height=180)
         st.image(ml["ключевой кадр"], caption=f"Ключевой кадр, {ml['ключевой кадр, с']} с", width=360)
+    if "предупреждение" in ml:
+        st.warning(ml["предупреждение"])
     if "вероятности" in ml:
         st.bar_chart(pd.Series(ml["вероятности"], name="вероятность"), horizontal=True, height=180)
     if "рекомендации" in ml:
@@ -184,11 +187,11 @@ with st.sidebar:
     if up:
         kind = file_type(up.name)
         path = save_upload(up)
-        st.caption(f"Тип: {kind}")
+        st.caption(f"Тип: {KINDS.get(kind, 'неизвестный')}")
         if kind == "doc" and st.button("Добавить в базу знаний"):
             n = knowledge_base().add_file(path)
             A.kb = knowledge_base()
-            st.success(f"Добавлено чанков: {n}")
+            st.success(f"Добавлено фрагментов: {n}")
         if kind == "audio" and st.button("Распознать и спросить"):
             from assistant.speech import transcribe
             first = len(api_log.CALLS)
@@ -216,7 +219,7 @@ with st.sidebar:
     url = st.text_input("URL", placeholder="https://...", label_visibility="collapsed")
     if url and st.button("Загрузить страницу"):
         with st.spinner("Загрузка страницы..."):
-            st.success(f"Добавлено чанков: {knowledge_base().add_url(url)}")
+            st.success(f"Добавлено фрагментов: {knowledge_base().add_url(url)}")
 
     st.subheader("Диалог")
     st.caption(f"Окно диалога: {min(len(A.dialog.messages), DIALOG_WINDOW)} из {len(A.dialog.messages)} сообщ. "
@@ -232,8 +235,8 @@ with st.sidebar:
         (LOGS / "dialogs" / f"dialog_{datetime.now():%Y%m%d_%H%M%S}.json").write_text(dialog_json(), encoding="utf-8")
 
 # ---------------- Вкладки ----------------
-tab_chat, tab_api, tab_ml, tab_kb, tab_log = st.tabs(["Ассистент", "API-трейс", "ML-модели", "База знаний",
-                                                      "Журнал и качество"])
+tab_chat, tab_api, tab_prompts, tab_ml, tab_kb, tab_log = st.tabs(
+    ["Ассистент", "API-трейс", "Промпты", "ML-модели", "База знаний", "Журнал и качество"])
 
 with tab_chat:
     for m in st.session_state.messages:
@@ -260,6 +263,21 @@ with tab_api:
         n = st.selectbox("Запрос диспетчера", range(len(answered)), index=len(answered) - 1,
                          format_func=lambda i: f"{i + 1}. {answered[i][0]} ({len(answered[i][1])} вызовов)")
         show_api(answered[n][1])
+
+with tab_prompts:
+    st.caption("Шаблоны промптов всех цепочек. В фигурных скобках - пропуски, которые заполняет программа.")
+    for title, prompt, framework, technique in chains.PROMPTS:
+        with st.expander(f"{title} - {framework}" + (f"; {technique}" if technique != "-" else "")):
+            for m in prompt.messages:
+                text = m.prompt.template if hasattr(m, "prompt") else f"(сообщения из переменной {m.variable_name})"
+                role = {"System": "system", "Human": "user"}.get(type(m).__name__.replace("MessagePromptTemplate", ""), "")
+                st.code(f"{role}\n{text}".strip(), language=None, wrap_lines=True)
+    with st.expander("Части, которые программа подставляет в шаблоны"):
+        for name, text in chains.PARTS:
+            st.markdown(f"`{name.split(',')[0]}`{name[len(name.split(',')[0]):]}")
+            st.code(text.strip(), language=None, wrap_lines=True)
+    with st.expander("Описания функций для GigaChat (поле functions)"):
+        st.json(tools.ML_TOOLS + tools.DATA_TOOLS, expanded=2)
 
 with tab_ml:
     st.subheader("Модель А: прогноз загрузки магистрали")

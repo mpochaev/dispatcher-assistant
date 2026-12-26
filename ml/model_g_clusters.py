@@ -47,12 +47,12 @@ def main():
     X = scaler.transform(profiles.values)
 
     # Выбор числа кластеров: метод локтя и силуэт
-    ks = range(2, 9)
+    ks = range(1, 9)
     inertia, sil = [], []
     for k in ks:
         km = KMeans(n_clusters=k, n_init=10, random_state=SEED).fit(X)
         inertia.append(km.inertia_)
-        sil.append(silhouette_score(X, km.labels_))
+        sil.append(silhouette_score(X, km.labels_) if k > 1 else np.nan)  # для одного кластера не определён
     fig, ax = plt.subplots(1, 2, figsize=(11, 3.8))
     ax[0].plot(list(ks), inertia, "o-")
     ax[0].set_title("Метод локтя (инерция)")
@@ -61,7 +61,8 @@ def main():
     ax[1].set_title("Коэффициент силуэта")
     ax[1].set_xlabel("k")
     save_fig("g_k_choice")
-    print("Силуэт по k:", dict(zip(ks, np.round(sil, 3))))
+    print("Инерция по k:", dict(zip(ks, np.round(inertia).astype(int).tolist())))
+    print("Силуэт по k:", dict(zip(ks, np.round(sil, 3).tolist())))
 
     # eps для DBSCAN по графику k-расстояний (берём колено ~ 90-й перцентиль)
     dist = np.sort(NearestNeighbors(n_neighbors=5).fit(X).kneighbors(X)[0][:, -1])
@@ -85,6 +86,8 @@ def main():
     table = pd.DataFrame(rows).set_index("метод")
     print(table.to_string())
     save_table(table, "g_models")
+    noise = labels_all[[n for n in labels_all if n.startswith("DBSCAN")][0]]
+    print("Силуэт DBSCAN, если шумовые дни считать отдельной группой:", round(silhouette_score(X, noise), 3))
 
     # Финальная модель - KMeans: лучший силуэт среди методов без "шума" и умеет относить новый день к кластеру
     km = models[f"KMeans (k={K})"]

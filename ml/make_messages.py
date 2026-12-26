@@ -134,6 +134,7 @@ def make_message(rnd):
         core = rnd.choice(PHRASES[label])
         place = rnd.choice(PLACES)
         text = f"{core} {place}" if rnd.random() < 0.6 else f"{place.capitalize()} {core}"
+    template = text if r < 0.18 else core  # из какой заготовки собрано сообщение
     text = fill(text, rnd)
     text = text[0].upper() + text[1:]
     text = text if text.endswith(".") else text + "."
@@ -151,18 +152,18 @@ def make_message(rnd):
             j = rnd.randrange(len(words))
             words[j] = typo(words[j], rnd)
         text = " ".join(words)
-    return text, label
+    return text, label, template
 
 
 def main(n=2000):
     rnd = random.Random(SEED)
     rows, seen = [], set()
     while len(rows) < n:
-        text, label = make_message(rnd)
+        text, label, template = make_message(rnd)
         if text in seen:  # без дубликатов
             continue
         seen.add(text)
-        rows.append({"text": text, "label": label})
+        rows.append({"text": text, "label": label, "template": template})
     df = pd.DataFrame(rows)
     df.to_csv(DATA / "messages.csv", index=False, encoding="utf-8")
     print(df["label"].value_counts().to_string())

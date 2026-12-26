@@ -32,15 +32,17 @@ clouds_all        0.078
 traffic_volume    1.000
 train 25329 | validation 8713 | test 6533
 Ridge {'alpha': 0.1} val MAE=1553
+Ridge + one-hot {'alpha': 0.1} val MAE=304
 DecisionTree {'max_depth': 10, 'min_samples_leaf': 20} val MAE=255
 RandomForest {'max_depth': 10, 'min_samples_leaf': 3} val MAE=239
 HistGradientBoosting {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31} val MAE=238
                                                                     лучшие параметры  MAE train  RMSE train  R2 train  MAE val  RMSE val  R2 val  MAE test  RMSE test  R2 test  время обучения, с
 модель                                                                                                                                                                                           
 Ridge                                                                 {'alpha': 0.1}     1564.0      1783.0     0.194   1553.0    1772.0   0.201    1548.0     1766.0    0.200                0.0
+Ridge + one-hot                                                       {'alpha': 0.1}      328.0       501.0     0.936    304.0     449.0   0.949     293.0      451.0    0.948                0.1
 DecisionTree                               {'max_depth': 10, 'min_samples_leaf': 20}      263.0       430.0     0.953    255.0     420.0   0.955     245.0      406.0    0.958                0.1
-RandomForest                                {'max_depth': 10, 'min_samples_leaf': 3}      240.0       390.0     0.962    239.0     385.0   0.962     233.0      390.0    0.961                2.9
-HistGradientBoosting  {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31}      227.0       359.0     0.967    238.0     378.0   0.964     231.0      382.0    0.963                3.0
+RandomForest                                {'max_depth': 10, 'min_samples_leaf': 3}      240.0       390.0     0.962    239.0     385.0   0.962     233.0      390.0    0.961                0.7
+HistGradientBoosting  {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31}      227.0       359.0     0.967    238.0     378.0   0.964     231.0      382.0    0.963               10.6
 [таблица] reports/tables/a_models.csv
 Финальная модель: HistGradientBoosting {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31} | тест: {'MAE': 220.76, 'RMSE': 368.326, 'R2': 0.965}
 MAE в праздники: 400 | в обычные дни: 216

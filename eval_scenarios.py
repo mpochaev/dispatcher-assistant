@@ -50,6 +50,8 @@ SCENARIOS = [
          intent="rag", src="10_pdd", kw=["15"]),
     dict(q="Какая сейчас погода?", intent="data", tool="get_weather", kw=["°", "градус"]),
     dict(q="Какие трамваи идут через Северный район?", intent="data", tool="find_routes", kw=["34", "75"]),
+    dict(q="Подбери альтернативные маршруты", intent="ml", tool="recommend_routes", kw=["номер"]),
+    dict(q="Что делать диспетчеру, если в салон залетел дрон?", intent="rag", kw=["нет ответа", "ответа нет", "нет сведений"]),
     dict(q=None, voice="voice_question.wav", intent="ml", tool="forecast_traffic", kw=["авт"]),
 ]
 
