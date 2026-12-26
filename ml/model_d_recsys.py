@@ -12,7 +12,7 @@ import pandas as pd
 from sklearn.decomposition import TruncatedSVD
 from sklearn.metrics.pairwise import cosine_similarity
 
-from ml.common import DATA, MODELS, SEED, save_fig, save_table, set_seed
+from ml.common import DATA, MODELS, SEED, WIDTH, save_fig, save_table, set_seed
 
 K = 5
 
@@ -98,13 +98,17 @@ def main():
         R[u_idx[t.passenger_id], i_idx[t.route]] = np.log1p(t.trips)
     print(f"Матрица {R.shape}, заполнено {(R > 0).mean():.1%}")
 
-    plt.figure(figsize=(11, 3.5))
+    plt.figure(figsize=(WIDTH, 1.95))
     plt.subplot(1, 2, 1)
     plt.hist(trips.trips, bins=40, color="steelblue")
-    plt.title("Число поездок пассажира по маршруту")
+    plt.title("Поездки пассажира по одному маршруту")
+    plt.xlabel("число поездок")
+    plt.ylabel("число случаев")
     plt.subplot(1, 2, 2)
     plt.bar(range(len(items)), np.sort((R > 0).sum(0))[::-1], color="seagreen")
-    plt.title("Популярность маршрутов (число пассажиров)")
+    plt.title("Популярность маршрутов")
+    plt.xlabel("место маршрута по популярности")
+    plt.ylabel("число пассажиров")
     save_fig("d_eda")
 
     # Разбиение leave-one-out: у пассажиров с >= 3 маршрутами прячем 1 в validation и 1 в test

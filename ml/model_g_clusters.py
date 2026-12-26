@@ -13,7 +13,7 @@ from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score, silho
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
-from ml.common import MODELS, SEED, save_fig, save_table, set_seed
+from ml.common import MODELS, SEED, WIDTH, save_fig, save_table, set_seed
 from ml.model_a_traffic import load_clean
 
 DAYS_RU = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
@@ -53,13 +53,17 @@ def main():
         km = KMeans(n_clusters=k, n_init=10, random_state=SEED).fit(X)
         inertia.append(km.inertia_)
         sil.append(silhouette_score(X, km.labels_) if k > 1 else np.nan)  # для одного кластера не определён
-    fig, ax = plt.subplots(1, 2, figsize=(11, 3.8))
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 1.95))
     ax[0].plot(list(ks), inertia, "o-")
-    ax[0].set_title("Метод локтя (инерция)")
-    ax[0].set_xlabel("k")
+    ax[0].set_title("Метод локтя")
+    ax[0].set_xlabel("число кластеров k")
+    ax[0].set_ylabel("инерция")
     ax[1].plot(list(ks), sil, "o-", color="darkorange")
     ax[1].set_title("Коэффициент силуэта")
-    ax[1].set_xlabel("k")
+    ax[1].set_xlabel("число кластеров k")
+    ax[1].set_ylabel("силуэт")
+    for a in ax:
+        a.set_xticks(list(ks))
     save_fig("g_k_choice")
     print("Инерция по k:", dict(zip(ks, np.round(inertia).astype(int).tolist())))
     print("Силуэт по k:", dict(zip(ks, np.round(sil, 3).tolist())))
@@ -108,20 +112,22 @@ def main():
     save_table(comp, "g_composition")
 
     # Профили центров и визуализация через PCA
-    fig, ax = plt.subplots(1, 2, figsize=(13, 4.2))
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.15))
     for c in range(K):
-        ax[0].plot(range(24), centers.loc[c], marker=".", label=names[c])
-    ax[0].set_title("Центры кластеров: средний профиль дня")
+        ax[0].plot(range(24), centers.loc[c], marker=".", ms=4, label=names[c])
+    ax[0].set_title("Средний профиль дня")
     ax[0].set_xlabel("час")
     ax[0].set_ylabel("авт./ч")
-    ax[0].legend()
     pca = PCA(n_components=2, random_state=SEED).fit(X)
     P = pca.transform(X)
     for c in range(K):
-        ax[1].scatter(P[labels == c, 0], P[labels == c, 1], s=8, label=names[c])
-    ax[1].set_title(f"PCA (объяснено {pca.explained_variance_ratio_.sum():.0%} дисперсии)")
-    ax[1].legend()
-    save_fig("g_clusters")
+        ax[1].scatter(P[labels == c, 0], P[labels == c, 1], s=3, label=names[c])
+    ax[1].set_title(f"Дни в проекции PCA ({pca.explained_variance_ratio_.sum():.0%} дисперсии)")
+    ax[1].set_xlabel("первая компонента")
+    ax[1].set_ylabel("вторая компонента")
+    plt.tight_layout()
+    legend = fig.legend(*ax[0].get_legend_handles_labels(), loc="upper center", bbox_to_anchor=(0.5, 0), ncol=3)
+    save_fig("g_clusters", legend)
 
     # Анализ "ошибок": будни, попавшие не в кластер рабочих дней
     work = [c for c in names if names[c] == "рабочий день"]

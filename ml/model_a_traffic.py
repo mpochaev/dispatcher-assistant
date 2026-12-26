@@ -6,6 +6,7 @@
 import time
 
 import joblib
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -19,7 +20,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeRegressor
 
-from ml.common import MODELS, RAW, SEED, save_fig, save_table, set_seed
+from ml.common import MODELS, RAW, SEED, WIDTH, save_fig, save_table, set_seed
 
 # Погода в датасете описана 11 типами, часть из них редкие. Объединяем в 5 групп.
 WEATHER_GROUPS = {
@@ -31,6 +32,10 @@ WEATHER_GROUPS = {
 WEATHER_LIST = ["ясно", "облачно", "дождь", "снег", "туман"]
 FEATURES = ["hour", "dayofweek", "month", "is_weekend", "is_holiday", "temp_c", "rain_1h", "clouds_all"] + \
            [f"w_{w}" for w in WEATHER_LIST]
+# подписи признаков на рисунке
+NAMES_RU = {"hour": "час", "dayofweek": "день недели", "month": "месяц", "is_weekend": "выходной", "is_holiday": "праздник",
+            "temp_c": "температура", "rain_1h": "осадки", "clouds_all": "облачность",
+            **{f"w_{w}": f"погода: {w}" for w in WEATHER_LIST}}
 # Уровни загрузки для объяснения прогноза (по квантилям распределения: 25% ~ 1200, 50% ~ 3400, 90% ~ 5800)
 LEVELS = [(1500, "низкая"), (4000, "средняя"), (5500, "высокая"), (10 ** 9, "пиковая")]
 
@@ -87,17 +92,20 @@ def load_clean():
 
 
 def eda(df):
-    fig, ax = plt.subplots(1, 2, figsize=(12, 4))
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.0))
     ax[0].hist(df["traffic_volume"], bins=50, color="steelblue")
-    ax[0].set_title("Распределение интенсивности, авт./ч")
-    ax[0].set_xlabel("traffic_volume")
+    ax[0].set_title("Распределение интенсивности")
+    ax[0].set_xlabel("интенсивность, авт./ч")
+    ax[0].set_ylabel("число часов")
     prof = df.assign(h=df.date_time.dt.hour, wd=df.date_time.dt.day_of_week >= 5) \
         .groupby(["wd", "h"])["traffic_volume"].mean().unstack(0)
     ax[1].plot(prof.index, prof[False], label="будни")
     ax[1].plot(prof.index, prof[True], label="выходные")
     ax[1].set_title("Средняя интенсивность по часам")
     ax[1].set_xlabel("час")
-    ax[1].legend()
+    ax[1].set_ylabel("авт./ч")
+    ax[1].set_ylim(0, 9000)
+    ax[1].legend(loc="upper center", ncol=2)
     save_fig("a_eda")
 
     by_weather = df.groupby("weather")["traffic_volume"].agg(["count", "mean"]).round(0)
@@ -190,23 +198,27 @@ def main():
     print("Самые большие ошибки:\n", worst.to_string())
     save_table(worst, "a_worst_errors")
 
-    fig, ax = plt.subplots(1, 2, figsize=(13, 4))
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.05))
     week = test[(test.date_time >= "2018-03-05") & (test.date_time < "2018-03-12")]
     ax[0].plot(week.date_time, week.traffic_volume, label="факт")
     ax[0].plot(week.date_time, week.pred, label="прогноз", alpha=0.8)
-    ax[0].set_title("Тест: неделя 05.03-11.03.2018")
-    ax[0].legend()
-    ax[0].tick_params(axis="x", rotation=30)
+    ax[0].set_title("Факт и прогноз за неделю (тест)")
+    ax[0].set_ylim(0, 9800)
+    ax[0].legend(loc="upper center", ncol=2)
+    ax[0].xaxis.set_major_formatter(mdates.DateFormatter("%d"))
+    ax[0].set_xlabel("день марта 2018 года")
+    ax[0].set_ylabel("авт./ч")
     ax[1].bar(by_hour.index, by_hour.values, color="indianred")
-    ax[1].set_title("Средняя абсолютная ошибка по часам (тест)")
+    ax[1].set_title("Средняя ошибка по часам (тест)")
     ax[1].set_xlabel("час")
+    ax[1].set_ylabel("MAE, авт./ч")
     save_fig("a_errors")
 
     imp = permutation_importance(final, X[te], y[te], n_repeats=5, random_state=SEED)
     imp = pd.Series(imp.importances_mean, index=FEATURES).sort_values()
-    plt.figure(figsize=(7, 4))
-    plt.barh(imp.index, imp.values, color="seagreen")
-    plt.title(f"Важность признаков ({final_name}, перестановочная)")
+    plt.figure(figsize=(WIDTH * 0.75, 2.5))
+    plt.barh([NAMES_RU[c] for c in imp.index], imp.values, color="seagreen")
+    plt.xlabel("снижение R² при перестановке признака")
     save_fig("a_importance")
 
     joblib.dump({"model": final, "name": final_name, "params": params, "features": FEATURES,

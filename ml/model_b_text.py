@@ -17,7 +17,7 @@ from sklearn.naive_bayes import ComplementNB
 from sklearn.pipeline import Pipeline
 from sklearn.svm import LinearSVC
 
-from ml.common import DATA, MODELS, SEED, save_fig, save_table, set_seed
+from ml.common import DATA, MODELS, SEED, WIDTH, save_fig, save_table, set_seed
 
 TFIDF = {
     "слова 1-2": dict(analyzer="word", ngram_range=(1, 2), min_df=2, sublinear_tf=True),
@@ -77,9 +77,10 @@ def main():
     lens = df.text.str.split().str.len()
     print(f"Длина сообщения, слов: мин {lens.min()}, медиана {lens.median():.0f}, макс {lens.max()}")
 
-    plt.figure(figsize=(8, 3.5))
+    plt.figure(figsize=(WIDTH, 2.6))
     df.label.value_counts().sort_values().plot.barh(color="steelblue")
-    plt.title("Число сообщений по классам")
+    plt.xlabel("число сообщений")
+    plt.ylabel("")
     save_fig("b_classes")
 
     # train / validation / test = 70 / 15 / 15, со стратификацией по классу
@@ -121,11 +122,15 @@ def main():
     print(report)
     (MODELS.parent / "reports" / "tables" / "b_report.txt").write_text(report, encoding="utf-8")
 
-    fig, ax = plt.subplots(figsize=(8, 6.5))
-    short = {c: c.replace("Неисправность инфраструктуры", "Неиспр. инфраструкт.") for c in final.classes_}
+    fig, ax = plt.subplots(figsize=(WIDTH, 2.7))
+    short = {c: c.replace("Неисправность инфраструктуры", "Неисправность\nинфраструктуры").replace("ные ", "ные\n")
+             .replace("Поломка ", "Поломка\n") for c in final.classes_}
     ConfusionMatrixDisplay.from_predictions(te.label.map(short), pd.Series(pred).map(short), ax=ax,
-                                            xticks_rotation=35, cmap="Blues", colorbar=False)
-    ax.set_title("Матрица ошибок на тестовой выборке")
+                                            cmap="Blues", colorbar=False, im_kw={"aspect": "auto"})
+    ax.tick_params(labelsize=8.5)
+    ax.set_xticklabels([short[c].replace("Неисправность\nинфраструктуры", "Неиспр.\nинфраструкт.") for c in final.classes_])
+    ax.set_xlabel("прогноз")
+    ax.set_ylabel("верный класс")
     save_fig("b_confusion")
 
     errors = te.assign(pred=pred)[te.label.values != pred][["text", "label", "pred"]]

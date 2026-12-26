@@ -16,7 +16,7 @@ from sklearn.metrics import ConfusionMatrixDisplay, classification_report, f1_sc
 from sklearn.model_selection import train_test_split
 from torchvision.models import MobileNet_V2_Weights, mobilenet_v2
 
-from ml.common import FIGS, MODELS, RAW, SEED, TABLES, save_fig, save_table, set_seed
+from ml.common import FIGS, MODELS, RAW, SEED, TABLES, WIDTH, ru, save_fig, save_table, set_seed
 
 CLASSES = ["accident", "dense_traffic", "fire", "sparse_traffic"]
 CLASSES_RU = {"accident": "ДТП", "dense_traffic": "плотный поток (затор)", "fire": "возгорание",
@@ -24,10 +24,10 @@ CLASSES_RU = {"accident": "ДТП", "dense_traffic": "плотный поток 
 SIZE = 128
 # фото для рисунка с примерами выбраны вручную: набор собран из интернета, первые попавшиеся кадры не наглядны
 SAMPLES = {
-    "accident": ["images_288 (2).jpg", "images_595 (2).jpg"],
-    "dense_traffic": ["images_303 (4).jpg", "images_692 (2).jpg"],
-    "fire": ["images_538.jpg", "images_156 (2).jpg"],
-    "sparse_traffic": ["images_735.jpg", "images_667.jpg"],
+    "accident": "images_288 (2).jpg",
+    "dense_traffic": "images_303 (4).jpg",
+    "fire": "images_538.jpg",
+    "sparse_traffic": "images_735.jpg",
 }
 MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
@@ -149,26 +149,52 @@ def photo(path):
 
 
 def plot_samples():
-    fig, ax = plt.subplots(2, 4, figsize=(12, 5.2))
-    for i, c in enumerate(CLASSES):
-        for r, name in enumerate(SAMPLES[c]):
-            ax[r, i].imshow(photo(RAW / "trafficnet_dataset_v1" / "train" / c / name))
-            ax[r, i].axis("off")
-        ax[0, i].set_title(CLASSES_RU[c], fontsize=13)
-    save_fig("v_samples")
+    fig, ax = plt.subplots(1, 4, figsize=(WIDTH, 1.5))
+    for a, c in zip(ax, CLASSES):
+        a.imshow(photo(RAW / "trafficnet_dataset_v1" / "train" / c / SAMPLES[c]))
+        a.set_title(CLASSES_RU[c], fontsize=8.5)
+        a.axis("off")
+    save_fig("v_samples", crop=True)
 
 
 def plot_errors(wrong, yte, p_te, paths, show=(0, 1, 4, 6)):
     """Четыре показательных случая из восьми самых уверенных ошибок."""
-    fig, ax = plt.subplots(1, 4, figsize=(12, 3.6))
+    name = lambda i: CLASSES_RU[CLASSES[i]].replace(" (затор)", "")
+    fig, ax = plt.subplots(1, 4, figsize=(WIDTH, 1.8))
     for a, i in zip(ax, [wrong[k] for k in show]):
         a.imshow(photo(paths[i]))
-        a.set_title(f"факт: {CLASSES_RU[CLASSES[yte[i]]]}\nпрогноз: {CLASSES_RU[CLASSES[p_te[i].argmax()]]}\n"
-                    f"уверенность {p_te[i].max():.0%}", fontsize=11)
+        a.set_title(f"факт: {name(yte[i])}\nпрогноз:\n{name(p_te[i].argmax())}\nуверенность {p_te[i].max():.0%}", fontsize=8)
         a.axis("off")
+    save_fig("v_errors", crop=True)
+
+
+def plot_confusion(yte, pred):
+    fig, ax = plt.subplots(figsize=(WIDTH * 0.8, 1.9))
+    names = [CLASSES_RU[c].replace(" (затор)", "") for c in CLASSES]
+    ConfusionMatrixDisplay.from_predictions([names[i] for i in yte], [names[i] for i in pred], ax=ax,
+                                            cmap="Blues", colorbar=False, im_kw={"aspect": "auto"})
+    ax.set_xticklabels([t.get_text().replace(" ", "\n") for t in ax.get_xticklabels()])
+    ax.set_xlabel("прогноз")
+    ax.set_ylabel("верный класс")
+    save_fig("v_confusion")
+
+
+def plot_curves(curves):
+    """curves - история обучения: (сеть, скорость) -> таблица по эпохам."""
+    fig, ax = plt.subplots(1, 2, figsize=(WIDTH, 2.0))
+    for (arch, lr), h in curves.items():
+        label = f"{arch.split()[0]}, скорость {ru(lr)}"
+        ax[0].plot(h.epoch, h.loss, label=label)
+        ax[1].plot(h.epoch, h.val_acc, label=label)
+    ax[0].set_title("Потери на обучении")
+    ax[1].set_title("Accuracy на валидации")
+    ax[0].set_xlabel("эпоха")
+    ax[1].set_xlabel("эпоха")
+    ax[0].set_ylabel("функция потерь")
+    ax[1].set_ylabel("accuracy")
     plt.tight_layout()
-    plt.savefig(FIGS / "v_errors.png", dpi=150, bbox_inches="tight")
-    plt.close()
+    legend = fig.legend(*ax[0].get_legend_handles_labels(), loc="upper center", bbox_to_anchor=(0.5, 0), ncol=3)
+    save_fig("v_curves", legend)
 
 
 def main():
@@ -216,23 +242,14 @@ def main():
                      "accuracy val": val_acc, "accuracy test": (p_te.argmax(1) == yte).mean(),
                      "F1-macro test": f1_score(yte, p_te.argmax(1), average="macro"),
                      "время обучения, с": fit_time, "мс на 1 фото": infer_ms})
-        curves[key] = hist
+        curves[arch, lr] = hist
         models[key] = (model, arch, lr)
         print(rows[-1])
     table = pd.DataFrame(rows).set_index("модель").round(3)
     print(table.to_string())
     save_table(table, "v_models")
 
-    fig, ax = plt.subplots(1, 2, figsize=(12, 4))
-    for key, h in curves.items():
-        ax[0].plot(h.epoch, h.loss, label=key)
-        ax[1].plot(h.epoch, h.val_acc, label=key)
-    ax[0].set_title("Функция потерь на обучении")
-    ax[1].set_title("Accuracy на валидации")
-    ax[0].set_xlabel("эпоха")
-    ax[1].set_xlabel("эпоха")
-    ax[1].legend(fontsize=7)
-    save_fig("v_curves")
+    plot_curves(curves)
 
     # Финальная модель - лучшая по accuracy на валидации (тест в выборе не участвует)
     final_key = table["accuracy val"].idxmax()
@@ -244,12 +261,7 @@ def main():
     print(report)
     (TABLES / "v_report.txt").write_text(report, encoding="utf-8")
 
-    fig, ax = plt.subplots(figsize=(6.5, 5.5))
-    ConfusionMatrixDisplay.from_predictions([CLASSES_RU[CLASSES[i]] for i in yte],
-                                            [CLASSES_RU[CLASSES[i]] for i in pred],
-                                            ax=ax, xticks_rotation=25, cmap="Blues", colorbar=False)
-    ax.set_title("Матрица ошибок (тест)")
-    save_fig("v_confusion")
+    plot_confusion(yte, pred)
 
     # Анализ ошибок: самые уверенные ошибки
     wrong = np.where(pred != yte)[0]
