@@ -122,7 +122,7 @@ def main():
     P = pca.transform(X)
     for c in range(K):
         ax[1].scatter(P[labels == c, 0], P[labels == c, 1], s=3, label=names[c])
-    ax[1].set_title(f"Дни в проекции PCA ({pca.explained_variance_ratio_.sum():.0%} дисперсии)")
+    ax[1].set_title(f"Дни в проекции PCA ({pca.explained_variance_ratio_.sum() * 100:.0f} % дисперсии)")
     ax[1].set_xlabel("первая компонента")
     ax[1].set_ylabel("вторая компонента")
     plt.tight_layout()

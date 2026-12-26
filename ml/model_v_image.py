@@ -163,7 +163,7 @@ def plot_errors(wrong, yte, p_te, paths, show=(0, 1, 4, 6)):
     fig, ax = plt.subplots(1, 4, figsize=(WIDTH, 1.8))
     for a, i in zip(ax, [wrong[k] for k in show]):
         a.imshow(photo(paths[i]))
-        a.set_title(f"факт: {name(yte[i])}\nпрогноз:\n{name(p_te[i].argmax())}\nуверенность {p_te[i].max():.0%}", fontsize=8)
+        a.set_title(f"факт: {name(yte[i])}\nпрогноз:\n{name(p_te[i].argmax())}\nуверенность {p_te[i].max() * 100:.0f} %", fontsize=8)
         a.axis("off")
     save_fig("v_errors", crop=True)
 
